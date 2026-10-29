@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.10)
 
 set(BUILD_TYPE "Debug and Release" CACHE STRING "Choose Build type")
-set(CMAKE_BUILD_TYPE Debug)
+if(NOT CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE Debug)
+endif()
 set(CMAKE_CONFIGURATION_TYPES Debug Release)
 
 # set the project name
@@ -39,15 +41,38 @@ file(GLOB source_SRC
 	"main.cpp"
 )
 
-link_directories(${GLEW_LIB_DIR})
-link_directories(${GLFW_LIB_DIR})
+if(NOT EMSCRIPTEN)
+	link_directories(${GLEW_LIB_DIR})
+	link_directories(${GLFW_LIB_DIR})
+endif()
 
 # add the executable
 add_executable(FEBasicApplicationExample WIN32
 								         ${source_SRC}
 )
 
-target_link_libraries(FEBasicApplicationExample PRIVATE FEBasicApplication)
+target_link_libraries(FEBasicApplicationExample
+	PRIVATE
+		FEBasicApplication
+)
+
+# On Emscripten, emit an .html alongside the .js/.wasm, built from Web_Shell.html
+# (a full-window #canvas that hosts the wasm app).
+if(EMSCRIPTEN)
+	set_target_properties(FEBasicApplicationExample PROPERTIES
+		SUFFIX ".html"
+		LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Web_Shell.html"
+	)
+	target_link_options(FEBasicApplicationExample PRIVATE "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/Web_Shell.html")
+endif()
+
+if(FE_GRAPHIC_API_BACKEND STREQUAL "WebGPU" AND NOT EMSCRIPTEN)
+    target_link_libraries(FEBasicApplicationExample
+        PRIVATE
+            debug ${DAWN_LIBRARY_DEBUG}
+            optimized ${DAWN_LIBRARY_RELEASE}
+    )
+endif()
 
 source_group("Source Files" FILES ${source_SRC})
 
@@ -57,4 +82,13 @@ set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT F
 include_directories(
 	${GLEW_INCLUDE_DIR}
 	${BASICAPP_THIRDPARTY_DIR}
+	$<$<STREQUAL:${FE_GRAPHIC_API_BACKEND},WebGPU>:${DAWN_INCLUDE_DIR}>
 )
+
+if(FE_GRAPHIC_API_BACKEND STREQUAL "WebGPU" AND NOT EMSCRIPTEN)
+	add_custom_command(TARGET FEBasicApplicationExample POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_directory
+			"${DAWN_LIB_DIR}$<IF:$<CONFIG:Debug>,Debug,Release>/Dynamic_runtime/"
+			"$<TARGET_FILE_DIR:FEBasicApplicationExample>"
+	)
+endif()
